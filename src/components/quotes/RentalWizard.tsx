@@ -10,6 +10,7 @@ import {
 } from "@/lib/rentalProposal";
 import { buildRentalQuotePayload, buildRentalRows } from "@/lib/rentalProposalSave";
 import { saveQuoteWithItems } from "@/lib/serviceProposalSave";
+import { applyRentalDefaults, baseRentalData, fetchRentalDefaults, saveRentalDefaults, toRentalDefaults } from "@/lib/rentalDefaults";
 import WizardHeader from "./WizardHeader";
 
 import StepClient from "./steps/StepClient";
@@ -58,11 +59,20 @@ export default function RentalWizard({ onClose, editingQuoteId, duplicatingQuote
   });
   const companyBySlug = (slug: string) => (companies || []).find((c) => c.slug === slug);
 
-  // Proposta nova: preenche cidade e assinante com os dados da empresa emitente (uma vez)
+  // Padrão salvo pela empresa (botão "Salvar como padrão" na última etapa)
+  const defaultsQuery = useQuery({ queryKey: ["rental-defaults"], queryFn: () => fetchRentalDefaults() });
+  const savedDefaults = defaultsQuery.data?.defaults ?? null;
+
+  // Proposta nova: começa pelo padrão salvo (se houver) e preenche cidade e assinante da empresa emitente (uma vez)
   const defaultsApplied = useRef(false);
   useEffect(() => {
-    if (defaultsApplied.current || sourceQuoteId || !companies) return;
+    if (defaultsApplied.current || sourceQuoteId || !companies || !defaultsQuery.isFetchedAfterMount) return;
     defaultsApplied.current = true;
+    if (savedDefaults) {
+      const rental = applyRentalDefaults(savedDefaults, companyBySlug(savedDefaults.data.company_slug));
+      wizard.updateData({ rental, lines: rental.lines, payment_terms_items: savedDefaults.payment_terms_items });
+      return;
+    }
     const c = companyBySlug(wizard.data.rental.company_slug);
     if (c) {
       wizard.updateRental({
@@ -72,7 +82,7 @@ export default function RentalWizard({ onClose, editingQuoteId, duplicatingQuote
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companies, sourceQuoteId]);
+  }, [companies, sourceQuoteId, defaultsQuery.isFetchedAfterMount]);
 
   const onCompanyChange = (slug: string) => {
     const c = companyBySlug(slug);
@@ -262,6 +272,22 @@ export default function RentalWizard({ onClose, editingQuoteId, duplicatingQuote
     },
   });
 
+  const saveDefaultMutation = useMutation({
+    mutationFn: async () => {
+      const { data: userData, error } = await supabase.auth.getUser();
+      if (error || !userData.user) throw new Error("Sessão expirada. Faça login novamente.");
+      const d = wizard.data;
+      await saveRentalDefaults(toRentalDefaults(d.rental, d.lines, d.payment_terms_items), userData.user.id);
+    },
+    onSuccess: () => {
+      toast({ title: "Padrão atualizado", description: "As próximas propostas de locação já começam assim." });
+      queryClient.invalidateQueries({ queryKey: ["rental-defaults"] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Não consegui salvar o padrão", description: error?.message || "Tente novamente", variant: "destructive" });
+    },
+  });
+
   if (sourceQuoteId && isLoadingQuote) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -318,6 +344,7 @@ export default function RentalWizard({ onClose, editingQuoteId, duplicatingQuote
             updateRental={wizard.updateRental}
             companies={companies || []}
             onCompanyChange={onCompanyChange}
+            base={baseRentalData(savedDefaults, companyBySlug(wizard.data.rental.company_slug))}
             onNext={wizard.nextStep}
             onPrev={wizard.prevStep}
           />
@@ -351,6 +378,8 @@ export default function RentalWizard({ onClose, editingQuoteId, duplicatingQuote
             needsApproval={needsApproval}
             onRequestApproval={() => saveMutation.mutate("request_approval")}
             isSaving={saveMutation.isPending}
+            onSaveAsDefault={isAdmin && defaultsQuery.data?.available ? () => saveDefaultMutation.mutate() : undefined}
+            isSavingDefault={saveDefaultMutation.isPending}
           />
         )}
       </div>

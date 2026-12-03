@@ -263,3 +263,51 @@ describe("detalhe da proposta de locação", () => {
     expect(screen.getByText(/310\.000,00/)).toBeInTheDocument();
   });
 });
+
+describe("mudar a ordem dos itens e desligar cláusula", () => {
+  const order = () => Array.from(document.querySelectorAll("[data-line-key]")).map((e) => e.getAttribute("data-line-key"));
+
+  it("as setas sobem e descem o item dentro do quadro", () => {
+    render(prices());
+    expect(order().indexOf("assembly")).toBeLessThan(order().indexOf("disassembly"));
+    fireEvent.click(within(row("disassembly")).getByRole("button", { name: /Subir item/ }));
+    expect(order().indexOf("disassembly")).toBeLessThan(order().indexOf("assembly"));
+    // o primeiro item do quadro de serviços não sobe para o quadro de locação
+    expect(within(row("disassembly")).getByRole("button", { name: /Subir item/ })).toBeDisabled();
+    fireEvent.click(within(row("disassembly")).getByRole("button", { name: /Descer item/ }));
+    expect(order().indexOf("assembly")).toBeLessThan(order().indexOf("disassembly"));
+  });
+
+  it("desligar um assunto guarda o texto e mostra que ele saiu da proposta", () => {
+    let latest: RentalWizardData | null = null;
+    render(
+      <Harness>
+        {(w) => { latest = w.data; return <RentalStepTerms data={w.data} updateRental={w.updateRental} companies={[]} onCompanyChange={() => {}} onNext={() => {}} onPrev={() => {}} />; }}
+      </Harness>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Condições por assunto/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /assunto Jornadas de trabalho/ }));
+    const jornada = latest!.rental.sections.find((x) => x.title === "Jornadas de trabalho")!;
+    expect(jornada.enabled).toBe(false);
+    expect(jornada.items.length).toBeGreaterThan(3);
+    expect(screen.getByText(/Fora da proposta \(o texto fica guardado\)/)).toBeInTheDocument();
+  });
+
+  it("Salvar como padrão só aparece quando pode, e pede confirmação", () => {
+    const onSaveAsDefault = vi.fn();
+    const base = (extra: Partial<React.ComponentProps<typeof RentalStepReview>>) => (
+      <Harness>
+        {(w) => <RentalStepReview data={w.data} total={w.total} updateData={w.updateData} onPrev={() => {}} onSaveDraft={() => {}} onFinalize={() => {}} isSaving={false} {...extra} />}
+      </Harness>
+    );
+    render(base({}));
+    expect(screen.queryByRole("button", { name: /Salvar como padrão/ })).not.toBeInTheDocument();
+    cleanup();
+    render(base({ onSaveAsDefault }));
+    fireEvent.click(screen.getByRole("button", { name: /Salvar como padrão/ }));
+    expect(onSaveAsDefault).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Salvar como padrão" }));
+    expect(onSaveAsDefault).toHaveBeenCalledTimes(1);
+  });
+});

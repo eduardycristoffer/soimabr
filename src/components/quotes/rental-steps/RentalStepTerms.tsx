@@ -3,7 +3,7 @@ import { RentalWizardData } from "@/hooks/useRentalWizard";
 import {
   DEFAULT_ACCEPTANCE_TEXT, DEFAULT_CORRECTIVE_NOTES, DEFAULT_EQUIPMENT_LABELS, DEFAULT_INCLUDED, DEFAULT_INSURANCE,
   DEFAULT_INTRO, DEFAULT_NOT_INCLUDED, DEFAULT_OBSERVATIONS, DEFAULT_SAFETY_DEVICES, DEFAULT_SECTIONS, DEFAULT_SUBJECT,
-  kvFromLabels, type RentalData, type RentalSection,
+  cloneSections, kvFromLabels, type RentalData, type RentalSection,
 } from "@/lib/rentalProposal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { BlockHeader, KVListEditor, StringListEditor, moveItem } from "../service-steps/editors";
 import type { IssuerCompany } from "../service-steps/ServiceStepScope";
@@ -26,6 +27,8 @@ interface Props {
   updateRental: (d: Partial<RentalData>) => void;
   companies: RentalIssuerCompany[];
   onCompanyChange: (slug: string) => void;
+  /** padrão salvo pela empresa: é para ele que os botões "Restaurar" voltam */
+  base?: RentalData;
   onNext: () => void;
   onPrev: () => void;
 }
@@ -73,6 +76,16 @@ function SectionsEditor({ value, onChange, onReset }: { value: RentalSection[]; 
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch
+              checked={s.enabled !== false}
+              onCheckedChange={(v) => set(i, { enabled: v ? undefined : false })}
+              aria-label={`Incluir na proposta o assunto ${s.title || i + 1}`}
+            />
+            {s.enabled === false
+              ? <span className="text-muted-foreground">Fora da proposta (o texto fica guardado)</span>
+              : <span>Incluir na proposta</span>}
+          </label>
           <StringListEditor
             title="Tópicos"
             value={s.items}
@@ -89,7 +102,7 @@ function SectionsEditor({ value, onChange, onReset }: { value: RentalSection[]; 
   );
 }
 
-export default function RentalStepTerms({ data, updateRental, companies, onCompanyChange, onNext, onPrev }: Props) {
+export default function RentalStepTerms({ data, updateRental, companies, onCompanyChange, base, onNext, onPrev }: Props) {
   const r = data.rental;
   const nightTables = data.lines.some((l) => (l.group === "night17" || l.group === "night22") && l.enabled && Number(l.unit_price) > 0);
 
@@ -129,7 +142,7 @@ export default function RentalStepTerms({ data, updateRental, companies, onCompa
           <Input id="rent-subject" value={r.subject} onChange={(e) => updateRental({ subject: e.target.value })} />
         </div>
         <div className="space-y-2">
-          <BlockHeader title="Texto de abertura" onReset={() => updateRental({ subject: DEFAULT_SUBJECT, intro: DEFAULT_INTRO })} />
+          <BlockHeader title="Texto de abertura" onReset={() => updateRental({ subject: base?.subject ?? DEFAULT_SUBJECT, intro: base?.intro ?? DEFAULT_INTRO })} />
           <Textarea rows={3} aria-label="Texto de abertura" value={r.intro} onChange={(e) => updateRental({ intro: e.target.value })} />
         </div>
       </Group>
@@ -140,13 +153,13 @@ export default function RentalStepTerms({ data, updateRental, companies, onCompa
           hint="Só as linhas preenchidas aparecem. Lança, altura e cargas já vêm do cadastro da grua."
           value={r.equipment}
           onChange={(equipment) => updateRental({ equipment })}
-          onReset={() => updateRental({ equipment: kvFromLabels(DEFAULT_EQUIPMENT_LABELS) })}
+          onReset={() => updateRental({ equipment: base ? base.equipment.map((e) => ({ ...e })) : kvFromLabels(DEFAULT_EQUIPMENT_LABELS) })}
         />
         <StringListEditor
           title="Dispositivos de segurança"
           value={r.safety_devices}
           onChange={(safety_devices) => updateRental({ safety_devices })}
-          onReset={() => updateRental({ safety_devices: [...DEFAULT_SAFETY_DEVICES] })}
+          onReset={() => updateRental({ safety_devices: [...(base?.safety_devices ?? DEFAULT_SAFETY_DEVICES)] })}
           rows={1}
         />
       </Group>
@@ -156,20 +169,20 @@ export default function RentalStepTerms({ data, updateRental, companies, onCompa
           title="Seguro"
           value={r.insurance}
           onChange={(insurance) => updateRental({ insurance })}
-          onReset={() => updateRental({ insurance: [...DEFAULT_INSURANCE] })}
+          onReset={() => updateRental({ insurance: [...(base?.insurance ?? DEFAULT_INSURANCE)] })}
           rows={2}
         />
         <StringListEditor
           title="Não incluso"
           value={r.not_included}
           onChange={(not_included) => updateRental({ not_included })}
-          onReset={() => updateRental({ not_included: [...DEFAULT_NOT_INCLUDED] })}
+          onReset={() => updateRental({ not_included: [...(base?.not_included ?? DEFAULT_NOT_INCLUDED)] })}
         />
         <StringListEditor
           title="Incluso"
           value={r.included}
           onChange={(included) => updateRental({ included })}
-          onReset={() => updateRental({ included: [...DEFAULT_INCLUDED] })}
+          onReset={() => updateRental({ included: [...(base?.included ?? DEFAULT_INCLUDED)] })}
           rows={3}
         />
       </Group>
@@ -182,7 +195,7 @@ export default function RentalStepTerms({ data, updateRental, companies, onCompa
           title="Notas da manutenção corretiva"
           value={r.corrective_notes}
           onChange={(corrective_notes) => updateRental({ corrective_notes })}
-          onReset={() => updateRental({ corrective_notes: [...DEFAULT_CORRECTIVE_NOTES] })}
+          onReset={() => updateRental({ corrective_notes: [...(base?.corrective_notes ?? DEFAULT_CORRECTIVE_NOTES)] })}
           rows={3}
         />
       </Group>
@@ -192,7 +205,7 @@ export default function RentalStepTerms({ data, updateRental, companies, onCompa
           title="Observações do quadro de preços"
           value={r.observations}
           onChange={(observations) => updateRental({ observations })}
-          onReset={() => updateRental({ observations: [...DEFAULT_OBSERVATIONS] })}
+          onReset={() => updateRental({ observations: [...(base?.observations ?? DEFAULT_OBSERVATIONS)] })}
           rows={3}
         />
       </Group>
@@ -201,7 +214,7 @@ export default function RentalStepTerms({ data, updateRental, companies, onCompa
         <SectionsEditor
           value={r.sections}
           onChange={(sections) => updateRental({ sections })}
-          onReset={() => updateRental({ sections: DEFAULT_SECTIONS.map((s) => ({ title: s.title, items: [...s.items] })) })}
+          onReset={() => updateRental({ sections: cloneSections(base?.sections ?? DEFAULT_SECTIONS) })}
         />
       </Group>
 
@@ -217,7 +230,7 @@ export default function RentalStepTerms({ data, updateRental, companies, onCompa
           </div>
         </div>
         <div className="space-y-1">
-          <BlockHeader title="Texto do aceite (assinado pelo cliente)" onReset={() => updateRental({ acceptance_text: DEFAULT_ACCEPTANCE_TEXT })} />
+          <BlockHeader title="Texto do aceite (assinado pelo cliente)" onReset={() => updateRental({ acceptance_text: base?.acceptance_text ?? DEFAULT_ACCEPTANCE_TEXT })} />
           <Textarea rows={3} aria-label="Texto do aceite" value={r.acceptance_text} onChange={(e) => updateRental({ acceptance_text: e.target.value })} />
         </div>
       </Group>

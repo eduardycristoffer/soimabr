@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { addCoverPage } from "./cover.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -593,7 +594,17 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const bytes = new Uint8Array(await pdfRes.arrayBuffer());
+      let bytes = new Uint8Array(await pdfRes.arrayBuffer());
+      if (isRentalDetailed && rpIsSoima(company)) {
+        // Se a capa falhar por qualquer motivo, a proposta sai sem ela (nunca deixa de baixar).
+        try {
+          const cover = await fetch(RP_COVER_URL);
+          if (!cover.ok) throw new Error(`capa: HTTP ${cover.status}`);
+          bytes = new Uint8Array(await addCoverPage(bytes, new Uint8Array(await cover.arrayBuffer()), rpCoverLines(quote)));
+        } catch (coverError) {
+          console.error("Capa da locação não adicionada:", coverError);
+        }
+      }
       let binary = "";
       const CHUNK = 0x8000;
       for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -2136,6 +2147,27 @@ function rpDateOnly(s: unknown): string {
 
 const rpNum = (n: unknown) => Number(n).toLocaleString("pt-BR");
 
+/** Mesma imagem de capa da proposta de venda. */
+const RP_COVER_URL = "https://untvhsyorhojoviyplax.supabase.co/storage/v1/object/public/logos/pdf-cover.jpg";
+
+const RP_LOGO_URL = "https://untvhsyorhojoviyplax.supabase.co/storage/v1/object/public/logos/soima-logo.webp";
+
+/** A capa, o logo e a marca d'água são da SOIMA: outra empresa emitente (ex.: Dacrom) não os recebe. */
+function rpIsSoima(co: any): boolean {
+  return /so[ií]ma/i.test(`${co?.slug || ""} ${co?.company_name || ""} ${co?.razao_social || ""}`);
+}
+
+/** Textos do canto da capa. */
+function rpCoverLines(quote: any): string[] {
+  const client = quote.clients || {};
+  return [
+    `Proposta nº ${quote.quote_number}`,
+    client.razao_social || client.nome_fantasia || "",
+    [client.cidade, client.estado].filter(Boolean).join("/"),
+    `Emitida em: ${svcShortDate(quote.created_at)}`,
+  ].filter(Boolean);
+}
+
 function generateRentalProposalHTML(quote: any, items: any[], creator: any, company: any, opts: { forPdf: boolean }): string {
   const sd = quote.service_data || {};
   const co = company || {};
@@ -2148,6 +2180,9 @@ function generateRentalProposalHTML(quote: any, items: any[], creator: any, comp
   const issuedAt = quote.created_at;
   const validityDays = Number(quote.validity_days) || 30;
   const months = Number(quote.rental_duration_months) || 0;
+  // Empresas SOIMA: capa, logo no topo (no lugar do nome grande) e o símbolo bem claro no fundo de cada página
+  const isSoima = rpIsSoima(co);
+  const soimaLogo = isSoima && !co.logo_url;
 
   // ── quadro de preços ────────────────────────────────────────────────────
   const ebl = rpGroup(sd, "ebl");
@@ -2270,7 +2305,7 @@ function generateRentalProposalHTML(quote: any, items: any[], creator: any, comp
     : "";
 
   const sections = (Array.isArray(sd.sections) ? sd.sections : [])
-    .filter((s: any) => s && Array.isArray(s.items) && s.items.some((x: any) => String(x ?? "").trim()));
+    .filter((s: any) => s && s.enabled !== false && Array.isArray(s.items) && s.items.some((x: any) => String(x ?? "").trim()));
 
   const body = [
     sec("EQUIPAMENTO", equipmentBody),
@@ -2301,18 +2336,43 @@ ${SVC_BASE_CSS}
   table.totals { margin: 6px 0 4px auto; width: 62%; font-size: 9.5pt; }
   table.totals td { padding: 4px 8px; border-bottom: 1px solid #dde3ee; }
   table.totals td.num { text-align: right; white-space: nowrap; }
-  table.totals tr.grand td { background: #0047AB; color: #fff; font-weight: 700; border-bottom: none; font-size: 10.5pt; }
   table.items.night td.adh, table.items.night th.adh { text-align: center; white-space: nowrap; width: 26%; }
   .box { display: inline-block; width: 9px; height: 9px; border: 1px solid #333; vertical-align: -1px; margin-right: 3px; }
-</style>
+
+  /* Locação em preto: o azul fica só no logo */
+  body { color: #000; }
+  .letterhead { border-bottom-color: #000; }
+  .co-name, .doc-id strong, h2, table.items .opt { color: #000; }
+  .co-name, .doc-id strong, h2 { font-weight: 800; }
+  .co-sub, .doc-id, table.kv td:first-child, table.items .note, p.small { color: #222; }
+  .subject { background: #f2f2f2; border-left-color: #000; }
+  h2 { border-bottom: 1.5px solid #000; }
+  table.items th { background: #e6e6e6; color: #000; font-weight: 800; border-bottom: 1.5px solid #000; }
+  table.items td, table.totals td { border-bottom-color: #d4d4d4; }
+  table.items tr.total-row td { background: #f2f2f2; }
+  table.totals tr.grand td { background: #e6e6e6; color: #000; font-weight: 800; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; font-size: 10.5pt; }
+  .accept { border-color: #000; }
+  /* Marca d'água: só o símbolo (a parte esquerda do logo); elemento fixo repete em todas as páginas */
+  .rp-mark { position: fixed; left: 50%; top: 50%; width: 110mm; height: 109mm; margin: -54.5mm 0 0 -55mm; overflow: hidden; opacity: .07; z-index: -1; }
+  .rp-mark img { display: block; width: 488mm; max-width: none; }
+${opts.forPdf || !isSoima ? "" : `
+  /* Capa na impressão pelo navegador (no PDF baixado ela é montada à parte, em cover.ts) */
+  @page :first { margin: 0; }
+  .rp-cover { position: relative; width: 210mm; height: 297mm; overflow: hidden; page-break-after: always; break-after: page; }
+  .rp-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .rp-cover div { position: absolute; top: 40px; right: 40px; text-align: right; font-size: 11px; line-height: 1.8; color: #111; }
+  @media screen { .rp-cover { max-width: 100%; margin: 0 auto 24px; box-shadow: 0 2px 10px rgba(0,0,0,.2); } }
+`}</style>
 </head>
 <body>
   ${opts.forPdf ? "" : `<div class="print-toolbar"><button onclick="window.print()">📄 Salvar como PDF</button><p>Clique no botão e escolha "Salvar como PDF" como destino da impressora</p></div>`}
+  ${opts.forPdf || !isSoima ? "" : `<div class="rp-cover"><img src="${RP_COVER_URL}" alt="Capa"><div>${rpCoverLines(quote).map(svcEsc).join("<br>")}</div></div>`}
 
+  ${isSoima ? `<div class="rp-mark"><img src="${RP_LOGO_URL}" alt=""></div>` : ""}
   <div class="letterhead">
     <div>
-      ${co.logo_url ? `<img src="${svcEsc(co.logo_url)}" alt="">` : ""}
-      <div class="co-name">${svcEsc(companyName)}</div>
+      ${co.logo_url ? `<img src="${svcEsc(co.logo_url)}" alt="">` : soimaLogo ? `<img src="${RP_LOGO_URL}" alt="SOIMA">` : ""}
+      ${soimaLogo ? "" : `<div class="co-name">${svcEsc(companyName)}</div>`}
       ${co.razao_social && co.razao_social !== companyName ? `<div class="co-sub">${svcEsc(co.razao_social)}</div>` : ""}
       ${co.crea_registration ? `<div class="co-sub">${svcEsc(co.crea_registration)}</div>` : ""}
     </div>

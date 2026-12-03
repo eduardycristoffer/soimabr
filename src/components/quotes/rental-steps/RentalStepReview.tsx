@@ -5,7 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertTriangle, Loader2, Save, CheckCircle, Send } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, Loader2, Save, CheckCircle, Send } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 interface Props {
   data: RentalWizardData;
@@ -19,9 +23,12 @@ interface Props {
   needsApproval?: boolean;
   onRequestApproval?: () => void;
   isSaving: boolean;
+  /** Guarda esta proposta como o padrão das próximas (só aparece para quem pode e quando o banco permite) */
+  onSaveAsDefault?: () => void;
+  isSavingDefault?: boolean;
 }
 
-export default function RentalStepReview({ data, total, updateData, onPrev, onSaveDraft, onFinalize, onSaveChanges, needsApproval = false, onRequestApproval, isSaving }: Props) {
+export default function RentalStepReview({ data, total, updateData, onPrev, onSaveDraft, onFinalize, onSaveChanges, needsApproval = false, onRequestApproval, isSaving, onSaveAsDefault, isSavingDefault = false }: Props) {
   const problems = rentalProblems({
     client_id: data.client_id,
     months: data.rental_duration_months || 0,
@@ -78,6 +85,36 @@ export default function RentalStepReview({ data, total, updateData, onPrev, onSa
           eles valem para este cliente.
         </Label>
       </div>
+
+      {onSaveAsDefault && (
+        <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-dashed p-3 sm:flex-row sm:items-center">
+          <p className="text-sm text-muted-foreground">
+            Quer que as próximas propostas de locação já comecem com estes itens, nesta ordem, e com estes textos?
+            Preços e dados do cliente não são guardados.
+          </p>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="outline" className="shrink-0" disabled={isSavingDefault}>
+                {isSavingDefault ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <BookmarkPlus className="mr-2 h-4 w-4" />}
+                Salvar como padrão
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Trocar o padrão das propostas de locação?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Toda proposta de locação NOVA passa a começar com os itens, a ordem, os textos e as cláusulas desta.
+                  As propostas já feitas não mudam. Isto não salva a proposta atual.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                <AlertDialogAction onClick={onSaveAsDefault}>Salvar como padrão</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row justify-between gap-3 pt-4">
         <Button variant="outline" onClick={onPrev} disabled={isSaving}>Voltar</Button>

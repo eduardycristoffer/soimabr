@@ -112,6 +112,18 @@ export function customLine(group: LineGroup, partial: Partial<RentalLine> = {}):
   return { id: newLineId(), key: null, group, description: "", unit: "Vb", quantity: 1, follows_months: false, unit_price: 0, enabled: true, note: "", ...partial };
 }
 
+/** Sobe ou desce uma linha dentro do seu quadro (a ordem da tela é a ordem da proposta). */
+export function moveLineInGroup(lines: RentalLine[], id: string, delta: -1 | 1): RentalLine[] {
+  const from = lines.findIndex((l) => l.id === id);
+  if (from < 0) return lines;
+  let to = from + delta;
+  while (to >= 0 && to < lines.length && lines[to].group !== lines[from].group) to += delta;
+  if (to < 0 || to >= lines.length) return lines;
+  const copy = [...lines];
+  [copy[from], copy[to]] = [copy[to], copy[from]];
+  return copy;
+}
+
 /** Quantidade que vale na conta: as linhas mensais acompanham o prazo da locação. */
 export const effectiveQty = (l: Pick<RentalLine, "quantity" | "follows_months">, months: number): number => {
   const q = l.follows_months ? Number(months) : Number(l.quantity);
@@ -293,6 +305,8 @@ export const DEFAULT_OBSERVATIONS = [
 export interface RentalSection {
   title: string;
   items: string[];
+  /** false = o texto fica guardado, mas a cláusula não aparece na proposta */
+  enabled?: boolean;
 }
 
 export const DEFAULT_SECTIONS: RentalSection[] = [
@@ -434,7 +448,8 @@ export function cityFromAddress(address: string | null | undefined): string {
 }
 
 export const kvFromLabels = (labels: string[]): RentalKV[] => labels.map((label) => ({ label, value: "" }));
-const cloneSections = (s: RentalSection[]): RentalSection[] => s.map((x) => ({ title: x.title, items: [...x.items] }));
+const keepOff = (x: any) => (x?.enabled === false ? { enabled: false } : {});
+export const cloneSections = (s: RentalSection[]): RentalSection[] => s.map((x) => ({ title: x.title, items: [...x.items], ...keepOff(x) }));
 
 export function defaultRentalData(company?: RentalCompanyHint | null): RentalData {
   return {
@@ -473,7 +488,7 @@ function sectionList(v: unknown, fallback: RentalSection[]): RentalSection[] {
   if (!Array.isArray(v)) return cloneSections(fallback);
   return v
     .filter((x) => x && typeof x === "object")
-    .map((x: any) => ({ title: str(x.title, ""), items: strList(x.items, []) }));
+    .map((x: any) => ({ title: str(x.title, ""), items: strList(x.items, []), ...keepOff(x) }));
 }
 
 /**
@@ -548,7 +563,7 @@ export function cleanRentalData(d: RentalData): RentalData {
     included: list(d.included),
     corrective_notes: list(d.corrective_notes),
     observations: list(d.observations),
-    sections: d.sections.map((s) => ({ title: s.title.trim(), items: list(s.items) })).filter((s) => s.title || s.items.length),
+    sections: d.sections.map((s) => ({ title: s.title.trim(), items: list(s.items), ...keepOff(s) })).filter((s) => s.title || s.items.length),
     lines: d.lines.filter((l) => l.key || l.description.trim()),
   };
 }

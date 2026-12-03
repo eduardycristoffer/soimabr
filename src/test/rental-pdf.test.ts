@@ -42,7 +42,7 @@ function priced(): RentalLine[] {
   return lines;
 }
 
-function build(over: { lines?: RentalLine[]; data?: any; quote?: any; forPdf?: boolean } = {}) {
+function build(over: { lines?: RentalLine[]; data?: any; quote?: any; forPdf?: boolean; company?: any } = {}) {
   const lines = over.lines ?? priced();
   const months = over.quote?.rental_duration_months ?? 8;
   const data = { ...defaultRentalData(), attention: "Eng. Rodrigo Fiuza", issue_city: "Santana de Parnaíba/SP", ...(over.data || {}), lines };
@@ -60,7 +60,7 @@ function build(over: { lines?: RentalLine[]; data?: any; quote?: any; forPdf?: b
     { product_category: "grua", product_name: "POTAIN MC85AS", order_index: 0 },
     ...toQuoteItemRows("q1", lines, months),
   ];
-  return mod.generateRentalProposalHTML(quote, items, { name: "Vendedor" }, company, { forPdf: over.forPdf ?? false });
+  return mod.generateRentalProposalHTML(quote, items, { name: "Vendedor" }, over.company ?? company, { forPdf: over.forPdf ?? false });
 }
 
 const h2 = (html: string) => [...html.matchAll(/<h2>(\d+)\. ([^<]+)<\/h2>/g)].map((m) => `${m[1]}. ${m[2]}`);
@@ -226,6 +226,59 @@ describe("PDF da proposta de locação detalhada", () => {
     const h = build({ quote: { __revision_number: 2, __validity_base: "2026-11-24T21:38:11Z" } });
     expect(h).toContain("a contar da Rev. 2 (24/11/2026)");
     expect(h).toContain("até <strong>24/12/2026</strong>");
+  });
+
+  it("cláusula desligada não aparece; as ligadas continuam", () => {
+    const h = build({ data: { sections: [
+      { title: "Jornadas de trabalho", items: ["Jornada do operador"], enabled: false },
+      { title: "Períodos e prazos", items: ["Prazo de montagem"] },
+    ] } });
+    expect(h).not.toContain("JORNADAS DE TRABALHO");
+    expect(h).not.toContain("Jornada do operador");
+    expect(h).toContain("PERÍODOS E PRAZOS");
+  });
+
+  it("os itens saem na ordem em que foram arrumados", () => {
+    const lines = priced();
+    set(lines, "assembly", 1000);
+    set(lines, "disassembly", 2000);
+    const cmo = lines.filter((l) => l.key === "assembly" || l.key === "disassembly");
+    const invertido = [...lines.filter((l) => !cmo.includes(l)), ...cmo.reverse()];
+    const h = build({ lines: invertido });
+    expect(h.indexOf("Desmontagem (com auxílio")).toBeLessThan(h.indexOf("Montagem (com auxílio"));
+  });
+
+  it("letras e faixas em preto (o azul fica fora do quadro de preços e dos títulos)", () => {
+    const h = build();
+    expect(h).toContain(".co-name, .doc-id strong, h2, table.items .opt { color: #000; }");
+    expect(h).toContain("table.items th { background: #e6e6e6; color: #000;");
+    expect(h).not.toContain("table.totals tr.grand td { background: #0047AB");
+  });
+
+  it("capa: aparece na impressão pelo navegador e não entra no HTML do PDF baixado", () => {
+    const soima = { slug: "soima-industria", company_name: "SOIMA Brasil", razao_social: "Soíma Brasil Ltda" };
+    const tela = build({ forPdf: false, company: soima });
+    expect(tela).toContain('class="rp-cover"');
+    expect(tela).toContain("pdf-cover.jpg");
+    expect(tela).toContain("@page :first { margin: 0; }");
+    const pdf = build({ forPdf: true, company: soima });
+    expect(pdf).not.toContain("rp-cover");
+    expect(pdf).not.toContain("@page :first");
+    const dacrom = build({ forPdf: false }); // a capa diz SOIMA: outra empresa emitente não a recebe
+    expect(dacrom).not.toContain("rp-cover");
+    expect(dacrom).not.toContain("pdf-cover.jpg");
+  });
+
+  it("empresa SOIMA: logo no topo e marca d'água; outra empresa não ganha a marca da SOIMA", () => {
+    const soima = build({ company: { slug: "soima-industria", company_name: "SOIMA Brasil", razao_social: "Soíma Brasil - Indústria e Comércio Ltda" }, forPdf: true });
+    expect(soima).toContain('class="rp-mark"');
+    expect(soima).toContain('alt="SOIMA"');
+    expect(soima).not.toContain('<div class="co-name">');
+    expect(soima).toContain("Soíma Brasil - Indústria e Comércio Ltda");
+    const dacrom = build({ forPdf: true });
+    expect(dacrom).not.toContain('class="rp-mark"');
+    expect(dacrom).not.toContain("soima-logo");
+    expect(dacrom).toContain('<div class="co-name">');
   });
 
   it("para o PDF não leva a barra de impressão; na tela leva", () => {

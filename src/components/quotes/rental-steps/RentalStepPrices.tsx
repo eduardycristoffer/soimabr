@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
-import { ChevronDown, EyeOff, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, EyeOff, Plus, Trash2 } from "lucide-react";
 import { RentalWizardData } from "@/hooks/useRentalWizard";
 import {
-  GROUP_TITLE, RENTAL_UNITS, customLine, effectiveQty, groupTotal, isShown, lineValue, type LineGroup, type RentalLine, type RentalTotals,
+  GROUP_TITLE, RENTAL_UNITS, customLine, effectiveQty, groupTotal, isShown, lineValue, moveLineInGroup, type LineGroup, type RentalLine, type RentalTotals,
 } from "@/lib/rentalProposal";
 import { formatMoney } from "@/lib/quoteMoney";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,21 @@ function AutoGrowTextarea(props: React.ComponentProps<typeof Textarea>) {
 
 const num = (v: string) => (v === "" ? 0 : Math.max(0, parseFloat(v) || 0));
 
-function LineRow({ line, months, onChange, onRemove }: { line: RentalLine; months: number; onChange: (p: Partial<RentalLine>) => void; onRemove?: () => void }) {
+/** Setas para mudar a posição do item (a ordem da tela é a ordem da proposta). */
+function MoveButtons({ name, onUp, onDown }: { name: string; onUp?: () => void; onDown?: () => void }) {
+  return (
+    <div className="flex shrink-0 items-center">
+      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={!onUp} onClick={onUp} aria-label={`Subir item: ${name}`} title="Subir">
+        <ArrowUp className="h-3.5 w-3.5" />
+      </Button>
+      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={!onDown} onClick={onDown} aria-label={`Descer item: ${name}`} title="Descer">
+        <ArrowDown className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+}
+
+function LineRow({ line, months, onChange, onRemove, onUp, onDown }: { line: RentalLine; months: number; onChange: (p: Partial<RentalLine>) => void; onRemove?: () => void; onUp?: () => void; onDown?: () => void }) {
   const shown = isShown(line);
   const missingValue = line.enabled && !(Number(line.unit_price) > 0);
   const qty = effectiveQty(line, months);
@@ -48,6 +62,7 @@ function LineRow({ line, months, onChange, onRemove }: { line: RentalLine; month
       <div className="flex items-center gap-3 rounded-lg border border-dashed bg-muted/30 px-3 py-2" data-line-key={line.key ?? "custom"}>
         <Switch checked={false} onCheckedChange={(v) => onChange({ enabled: v })} aria-label={`Incluir na proposta: ${line.description || "item"}`} />
         <span className="min-w-0 flex-1 text-sm text-muted-foreground">{line.description || "Item sem descrição"}</span>
+        <MoveButtons name={line.description || "sem descrição"} onUp={onUp} onDown={onDown} />
         {onRemove && (
           <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 text-destructive" onClick={onRemove} aria-label="Remover item">
             <Trash2 className="mr-1 h-3.5 w-3.5" /> Remover
@@ -123,11 +138,14 @@ function LineRow({ line, months, onChange, onRemove }: { line: RentalLine; month
               )}
               {shown && qty === 0 && <span>Só valor unitário (tarifa), sem quantidade</span>}
             </div>
-            {onRemove && (
-              <Button type="button" variant="ghost" size="sm" className="h-7 text-destructive" onClick={onRemove} aria-label="Remover item">
-                <Trash2 className="mr-1 h-3.5 w-3.5" /> Remover
-              </Button>
-            )}
+            <div className="flex items-center gap-2">
+              <MoveButtons name={line.description || "sem descrição"} onUp={onUp} onDown={onDown} />
+              {onRemove && (
+                <Button type="button" variant="ghost" size="sm" className="h-7 text-destructive" onClick={onRemove} aria-label="Remover item">
+                  <Trash2 className="mr-1 h-3.5 w-3.5" /> Remover
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -145,8 +163,13 @@ function GroupCard({ group, title, subtitle, lines, months, update }: { group: L
         <p className="text-xs text-muted-foreground">{subtitle}</p>
       </CardHeader>
       <CardContent className="space-y-2.5">
-        {mine.map((l) => (
-          <LineRow key={l.id} line={l} months={months} onChange={(p) => set(l.id, p)} onRemove={l.key === null ? () => update(lines.filter((x) => x.id !== l.id)) : undefined} />
+        {mine.map((l, i) => (
+          <LineRow
+            key={l.id} line={l} months={months} onChange={(p) => set(l.id, p)}
+            onRemove={l.key === null ? () => update(lines.filter((x) => x.id !== l.id)) : undefined}
+            onUp={i > 0 ? () => update(moveLineInGroup(lines, l.id, -1)) : undefined}
+            onDown={i < mine.length - 1 ? () => update(moveLineInGroup(lines, l.id, 1)) : undefined}
+          />
         ))}
         <Button type="button" variant="outline" size="sm" onClick={() => update([...lines, customLine(group)])}>
           <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar item
