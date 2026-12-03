@@ -39,8 +39,11 @@ type Db = { from: (table: string) => any };
  * Cuidado com a ordem: o banco não tem transação aqui, então cada passo é feito de modo que uma
  * falha no meio não deixe a proposta SEM itens nem com itens duplicados:
  *  - criar: grava a proposta, depois os itens; se os itens falharem, apaga a proposta recém-criada;
- *  - editar: guarda o histórico, grava os itens NOVOS, atualiza a proposta e só então apaga os
- *    itens ANTIGOS; se a atualização falhar, os itens novos são desfeitos e os antigos continuam.
+ *  - editar: grava os itens NOVOS, atualiza a proposta e só então apaga os itens ANTIGOS; se a
+ *    atualização falhar, os itens novos são desfeitos e os antigos continuam. A revisão (histórico)
+ *    só é registrada quando a alteração deu certo.
+ *  - grua: o banco só aceita 1 por proposta e confere na INSERÇÃO, então a grua já gravada é
+ *    atualizada no lugar em vez de inserir outra.
  */
 export async function saveQuoteWithItems(db: Db, a: SaveQuoteArgs): Promise<SaveServiceResult> {
   const { mode, editingQuoteId, originalStatus, userId, rowsFor } = a;
@@ -57,23 +60,40 @@ export async function saveQuoteWithItems(db: Db, a: SaveQuoteArgs): Promise<Save
       .single();
     if (readErr || !current) throw readErr || new Error("Proposta não encontrada.");
 
-    // histórico: como a proposta estava antes desta alteração
     const { count } = await db.from("quote_versions").select("id", { count: "exact", head: true }).eq("quote_id", editingQuoteId);
-    const { error: versionErr } = await db.from("quote_versions").insert({
-      quote_id: editingQuoteId,
-      version_number: (count || 0) + 1,
-      snapshot: current,
-      edited_by: userId,
-    });
-    if (versionErr) throw versionErr;
 
-    const oldIds: string[] = (current.quote_items || []).map((r: any) => r.id);
+    const oldItems: any[] = current.quote_items || [];
+    let newRows = rowsFor(editingQuoteId);
+
+    // grua que já existe e continua existindo: atualiza a mesma linha (nunca insere uma segunda)
+    const oldCrane = oldItems.find((r) => r.product_category === "grua");
+    const craneAt = newRows.findIndex((r) => r.product_category === "grua");
+    const newCrane = oldCrane && craneAt >= 0 ? newRows[craneAt] : null;
+    if (newCrane) newRows = newRows.filter((_, i) => i !== craneAt);
+
     let newIds: string[] = [];
-    const newRows = rowsFor(editingQuoteId);
     if (newRows.length > 0) {
       const { data: inserted, error: insErr } = await db.from("quote_items").insert(newRows).select("id");
       if (insErr) throw insErr;
       newIds = (inserted || []).map((r: any) => r.id);
+    }
+
+    let craneChanged = false;
+    const undo = async () => {
+      if (newIds.length) await db.from("quote_items").delete().in("id", newIds); // desfaz os itens novos
+      if (craneChanged) {
+        const { id, created_at: _createdAt, ...before } = oldCrane;
+        await db.from("quote_items").update(before).eq("id", id); // devolve a grua como estava
+      }
+    };
+
+    if (newCrane) {
+      const { error: craneErr } = await db.from("quote_items").update(newCrane).eq("id", oldCrane.id);
+      if (craneErr) {
+        await undo();
+        throw craneErr;
+      }
+      craneChanged = true;
     }
 
     const { error: updateErr } = await db
@@ -87,11 +107,24 @@ export async function saveQuoteWithItems(db: Db, a: SaveQuoteArgs): Promise<Save
       })
       .eq("id", editingQuoteId);
     if (updateErr) {
-      if (newIds.length) await db.from("quote_items").delete().in("id", newIds); // desfaz os itens novos
+      await undo();
       throw updateErr;
     }
 
-    if (oldIds.length) await db.from("quote_items").delete().in("id", oldIds);
+    const removeIds: string[] = oldItems.filter((r) => !(newCrane && r.id === oldCrane.id)).map((r) => r.id);
+    if (removeIds.length) await db.from("quote_items").delete().in("id", removeIds);
+
+    // histórico: como a proposta estava antes desta alteração (só quando a alteração foi salva)
+    const { error: versionErr } = await db.from("quote_versions").insert({
+      quote_id: editingQuoteId,
+      version_number: (count || 0) + 1,
+      snapshot: current,
+      edited_by: userId,
+    });
+    if (versionErr) {
+      throw new Error(`A alteração foi salva, mas não consegui registrar a revisão no histórico (${versionErr.message}).`);
+    }
+
     return { quoteId: editingQuoteId, quoteNumber: current.quote_number || "" };
   }
 
