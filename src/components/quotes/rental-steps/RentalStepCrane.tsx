@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { RentalWizardData } from "@/hooks/useRentalWizard";
-import { withLinePrice } from "@/lib/rentalProposal";
+import { withLinePrice, type RentalData } from "@/lib/rentalProposal";
+import RentalCraneSpecs, { craneSpecs } from "./RentalCraneSpecs";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,11 +13,12 @@ import { Search, Check, Star } from "lucide-react";
 interface Props {
   data: RentalWizardData;
   updateData: (d: Partial<RentalWizardData>) => void;
+  updateRental: (d: Partial<RentalData>) => void;
   onNext: () => void;
   onPrev: () => void;
 }
 
-export default function RentalStepCrane({ data, updateData, onNext, onPrev }: Props) {
+export default function RentalStepCrane({ data, updateData, updateRental, onNext, onPrev }: Props) {
   const [search, setSearch] = useState("");
 
   const { data: cranes, isLoading } = useQuery({
@@ -60,15 +62,13 @@ export default function RentalStepCrane({ data, updateData, onNext, onPrev }: Pr
   const hasRequirements = data.rental_height_needed || data.rental_jib_needed || data.rental_max_weight;
 
   const selectCrane = (crane: any) => {
+    // clicar de novo na grua já escolhida não pode apagar o que foi ajustado nesta proposta
+    if (crane.id === data.selected_crane_id) return;
     updateData({
       selected_crane_id: crane.id,
       selected_crane_name: crane.nome,
       selected_crane_code: crane.codigo,
-      grua_lanca_m: crane.default_lanca_m ?? null,
-      grua_altura_torre_m: crane.default_altura_torre_m ?? null,
-      grua_carga_maxima_kg: crane.default_carga_maxima_kg ?? null,
-      grua_carga_ponta_kg: crane.default_carga_ponta_kg ?? null,
-      grua_altura_trabalho_m: crane.default_altura_trabalho_m ?? null,
+      ...craneSpecs(crane),
       // valores-padrão do cadastro da grua entram nas linhas do quadro de preços (só se o cadastro tiver valor)
       lines: withLinePrice(
         withLinePrice(withLinePrice(data.lines, "rent", crane.rental_monthly_price), "mobilization", crane.rental_mobilization_default),
@@ -156,6 +156,15 @@ export default function RentalStepCrane({ data, updateData, onNext, onPrev }: Pr
           </>
         )}
       </div>
+
+      {data.selected_crane_id && (
+        <RentalCraneSpecs
+          data={data}
+          updateData={updateData}
+          updateRental={updateRental}
+          crane={(cranes || []).find((c: any) => c.id === data.selected_crane_id)}
+        />
+      )}
 
       <div className="flex justify-between pt-4">
         <Button variant="outline" onClick={onPrev}>Voltar</Button>

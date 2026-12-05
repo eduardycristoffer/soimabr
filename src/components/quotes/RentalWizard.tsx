@@ -325,7 +325,7 @@ export default function RentalWizard({ onClose, editingQuoteId, duplicatingQuote
           <RentalStepWork data={wizard.data} updateData={wizard.updateData} updateRental={wizard.updateRental} onNext={wizard.nextStep} onPrev={wizard.prevStep} />
         )}
         {wizard.step === 3 && (
-          <RentalStepCrane data={wizard.data} updateData={wizard.updateData} onNext={wizard.nextStep} onPrev={wizard.prevStep} />
+          <RentalStepCrane data={wizard.data} updateData={wizard.updateData} updateRental={wizard.updateRental} onNext={wizard.nextStep} onPrev={wizard.prevStep} />
         )}
         {wizard.step === 4 && (
           <RentalStepPrices

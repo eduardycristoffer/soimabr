@@ -448,6 +448,21 @@ export function cityFromAddress(address: string | null | undefined): string {
 }
 
 export const kvFromLabels = (labels: string[]): RentalKV[] => labels.map((label) => ({ label, value: "" }));
+
+// Altura útil: fica nas características técnicas (texto livre), mas também é editada junto dos dados da grua.
+export const USEFUL_HEIGHT_START = "Altura útil inicial";
+export const USEFUL_HEIGHT_END = "Altura útil final";
+const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export const equipmentValue = (list: RentalKV[], label: string): string =>
+  list.find((x) => sameLabel(x.label, label))?.value ?? "";
+
+/** Muda o valor de uma característica; se a linha tiver sido apagada, ela volta ao topo ("final" depois da "inicial"). */
+export function setEquipmentValue(list: RentalKV[], label: string, value: string): RentalKV[] {
+  if (list.some((x) => sameLabel(x.label, label))) return list.map((x) => (sameLabel(x.label, label) ? { ...x, value } : x));
+  const at = label === USEFUL_HEIGHT_END ? list.findIndex((x) => sameLabel(x.label, USEFUL_HEIGHT_START)) + 1 : 0;
+  return [...list.slice(0, at), { label, value }, ...list.slice(at)];
+}
 const keepOff = (x: any) => (x?.enabled === false ? { enabled: false } : {});
 export const cloneSections = (s: RentalSection[]): RentalSection[] => s.map((x) => ({ title: x.title, items: [...x.items], ...keepOff(x) }));
 
