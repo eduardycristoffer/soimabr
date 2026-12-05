@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { addCoverPage } from "./cover.ts";
+import { fetchIssuerCompany } from "./issuer.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -490,26 +491,10 @@ Deno.serve(async (req) => {
       .eq("user_id", quote.created_by)
       .single();
 
-    // Fetch company settings
-    let { data: company } = await supabase
-      .from("company_settings")
-      .select("*")
-      .limit(1)
-      .single();
-
-    // Proposta de serviço e proposta de locação detalhada (quadro de preços): saem pela empresa escolhida
-    // na proposta (padrão: Dacrom). Venda e locação antiga continuam usando a empresa de sempre.
+    // Empresa que emite a proposta (ver issuer.ts)
+    const company = await fetchIssuerCompany(supabase, quote as any);
     const isService = quote.quote_type === "servico";
     const isRentalDetailed = quote.quote_type === "locacao" && (quote as any).service_data?.kind === "locacao";
-    if (isService || isRentalDetailed) {
-      const issuerSlug = (quote as any).service_data?.company_slug || "dacrom";
-      const { data: issuer } = await supabase
-        .from("company_settings")
-        .select("*")
-        .eq("slug", issuerSlug)
-        .maybeSingle();
-      if (issuer) company = issuer;
-    }
 
     // Fetch products for tech descriptions (full data for defaults)
     const productIds = (items || []).map((i: any) => i.product_id).filter(Boolean);

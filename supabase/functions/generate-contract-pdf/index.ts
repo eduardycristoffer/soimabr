@@ -465,14 +465,19 @@ Deno.serve(async (req) => {
       .eq("contract_id", contractId)
       .order("order_index");
 
-    // Company from contract.company_id when available, else fallback to first
+    // Empresa do contrato; sem ela, a SOIMA Brasil (indústria). Nunca "a primeira da tabela": há mais de uma
+    // empresa e essa ordem muda quando um cadastro é salvo.
     let company: any = null;
     if (contract.company_id) {
       const { data } = await admin.from("company_settings").select("*").eq("id", contract.company_id).maybeSingle();
       company = data;
     }
     if (!company) {
-      const { data } = await admin.from("company_settings").select("*").limit(1).maybeSingle();
+      const { data } = await admin.from("company_settings").select("*").eq("slug", "soima-industria").maybeSingle();
+      company = data;
+    }
+    if (!company) {
+      const { data } = await admin.from("company_settings").select("*").order("created_at", { ascending: true }).limit(1).maybeSingle();
       company = data;
     }
 

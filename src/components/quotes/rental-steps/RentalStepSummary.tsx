@@ -32,6 +32,20 @@ const workTypeLabels: Record<string, string> = {
 
 const qtyText = (n: number) => n.toLocaleString("pt-BR");
 
+/** Tudo o que a proposta vai mostrar sobre o equipamento, para conferir antes de fechar. */
+function equipmentSpecs(data: RentalWizardData): Array<[string, string]> {
+  const num = (v: number | null, unit: string) => (Number(v) > 0 ? `${Number(v).toLocaleString("pt-BR")} ${unit}` : "");
+  const rows: Array<[string, string]> = [
+    ["Comprimento da lança", num(data.grua_lanca_m, "m")],
+    ["Altura da torre", num(data.grua_altura_torre_m, "m")],
+    ["Altura de trabalho", num(data.grua_altura_trabalho_m, "m")],
+    ["Capacidade máxima de carga", num(data.grua_carga_maxima_kg, "kg")],
+    ["Carga na ponta da lança", num(data.grua_carga_ponta_kg, "kg")],
+    ...data.rental.equipment.map((x): [string, string] => [x.label, x.value]),
+  ];
+  return rows.filter(([label, value]) => label.trim() && value.trim());
+}
+
 function GroupTable({ group, data, months, subtotal }: { group: LineGroup; data: RentalWizardData; months: number; subtotal: number }) {
   const rows = shownLines(data.lines, group);
   if (rows.length === 0) return null;
@@ -84,12 +98,14 @@ export default function RentalStepSummary({ data, months, totals, onNext, onPrev
           <CardContent className="text-sm space-y-1">
             <p className="font-semibold">{data.selected_crane_name}</p>
             <p className="text-xs text-muted-foreground font-mono">{data.selected_crane_code}</p>
-            <div className="grid grid-cols-2 gap-1 mt-2 text-xs text-muted-foreground">
-              {data.grua_lanca_m && <span>Lança: {data.grua_lanca_m}m</span>}
-              {data.grua_altura_torre_m && <span>Altura: {data.grua_altura_torre_m}m</span>}
-              {data.grua_carga_maxima_kg && <span>Carga Máx: {Number(data.grua_carga_maxima_kg).toLocaleString("pt-BR")}kg</span>}
-              {data.grua_carga_ponta_kg && <span>Ponta: {Number(data.grua_carga_ponta_kg).toLocaleString("pt-BR")}kg</span>}
-            </div>
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs" aria-label="Características do equipamento">
+              {equipmentSpecs(data).map(([label, value], i) => (
+                <div key={`${label}-${i}`} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="break-words">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </CardContent>
         </Card>
 
