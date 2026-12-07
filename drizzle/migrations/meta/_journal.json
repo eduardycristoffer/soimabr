@@ -78,6 +78,13 @@
       "when": 1794977699358,
       "tag": "0010_tighten_fleet_table_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796648436310,
+      "tag": "0011_restrict_rental_defaults_read",
+      "breakpoints": true
     }
   ]
 }
